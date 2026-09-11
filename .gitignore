@@ -1,0 +1,27 @@
+# binário compilado
+/ata
+
+# pastas de trabalho: saídas finais e intermediários (WAV/TXT)
+/docs/outputs/
+/tmp/
+
+# saídas geradas (redes de segurança p/ arquivos fora das pastas padrão)
+*.wav
+*.txt
+ata_*.md
+reuniao_*.md
+transcricao_*.md
+spec_*.md
+requisitos_*.md
+
+# modelos do Whisper (baixados localmente, pesados)
+models/
+*.bin
+
+# prompts calibrados com contexto interno — ficam só na máquina.
+# Exemplos neutros e versionados estão em prompts/exemplos/.
+/prompts/*.md
+
+# material interno (decisões de negócio, config do assistente)
+/docs/decisao/
+/.claude/
