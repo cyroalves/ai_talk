@@ -7,6 +7,7 @@
 
 # saídas geradas (redes de segurança p/ arquivos fora das pastas padrão)
 *.wav
+*.m4a
 *.txt
 ata_*.md
 reuniao_*.md

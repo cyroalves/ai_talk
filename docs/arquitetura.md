@@ -62,6 +62,12 @@ no próprio process group, ligado no `Resume`/parado no `Pause`. Se ele morrer o
 iniciar, o WAV não é afetado — por isso não se faz *tee* do pipe do ffmpeg que grava (o
 backpressure poderia travar a escrita do WAV). Cosmético nunca pode corromper a reunião.
 
+### Importação (`internal/importer`)
+O `ata importar` troca a captura por um arquivo pronto (ex.: `.m4a` do iPhone): o ffmpeg
+decodifica para WAV 16kHz mono e o resto do pipeline é o mesmo. A data da reunião vem do
+`creation_time` via `ffprobe`, já que a gravação pode ser de outro dia. A data de
+modificação do arquivo não é usada como fallback: costuma ser a do download.
+
 ### Transcrição (`internal/transcribe`)
 Roda `whisper-cli -m <modelo> -f <wav> -l pt -mc 0 -otxt -nt`. `-nt` remove timestamps
 para o texto sair limpo (a ata não precisa de marcações de tempo). Roda 100% local.

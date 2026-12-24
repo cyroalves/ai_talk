@@ -21,6 +21,9 @@ portátil), diferente do plano do assistente que vive em `~/.claude/plans/`.
 - **Waveform ao vivo na gravação** (feito). Tap ffmpeg independente (só exibição) desenha
   uma sparkline de RMS na linha de status. Desacoplado do WAV. Ver [arquitetura.md](arquitetura.md).
 
+- **Importar áudio externo** (feito). `ata importar <audio>` aceita `.m4a` do iPhone e
+  demais formatos do ffmpeg; `ata transcrever` também. Ver [uso.md](uso.md).
+
 ## Ideias / pendências (não bloqueantes)
 
 - **ffmpeg órfão em crash** — se o `ata` for morto com SIGKILL/OOM, o ffmpeg (em process
