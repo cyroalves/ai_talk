@@ -57,9 +57,27 @@ Flags úteis:
 ./ata tudo --prompt meu_prompt.md   # usa um prompt específico (ignora --modo)
 ```
 
+### `ata importar` — gravação feita fora do ata (iPhone etc.)
+
+Para reuniões gravadas no celular. No Gravador do iPhone, compartilhe a gravação, traga
+o `.m4a` para o computador e:
+
+```bash
+./ata importar "Reunião cliente.m4a"
+./ata importar reuniao.m4a --modo ata,spec      # mesmas flags de saída do 'tudo'
+./ata importar reuniao.m4a --data 02/07/2026    # força a data da reunião
+```
+
+Converte com o ffmpeg, transcreve localmente e gera a ata. Aceita qualquer formato que
+seu ffmpeg decodifique (m4a, mp3, ogg...). O arquivo original não é alterado.
+
+A data da ata vem dos metadados do áudio (`creation_time`); sem eles, usa a de hoje e
+avisa. O idioma segue `AI_TALK_LANG` (padrão `pt`): para uma reunião em inglês, use
+`AI_TALK_LANG=en ./ata importar ...`.
+
 ### Menu interativo (tipos de saída + backend)
 
-Num terminal, `ata tudo` e `ata resumir` mostram um menu rápido antes de começar,
+Num terminal, `ata tudo`, `ata importar` e `ata resumir` mostram um menu rápido antes de começar,
 para escolher **o que gerar** (um ou vários) e **com qual backend** — Enter aceita o
 padrão:
 
@@ -86,7 +104,7 @@ terminal (pipe/CI) não há menu: use as flags e as variáveis de ambiente.
 
 ```bash
 ./ata gravar                            # só grava -> tmp/reuniao_<data>.wav ([f]/Ctrl+C finaliza, [x] descarta)
-./ata transcrever tmp/reuniao_X.wav     # gera o .txt ao lado do WAV
+./ata transcrever tmp/reuniao_X.wav     # gera o .txt ao lado do áudio (aceita m4a, mp3...)
 ./ata resumir tmp/reuniao_X.txt         # gera a ata em docs/outputs/ a partir do texto
 ```
 

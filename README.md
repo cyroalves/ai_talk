@@ -16,7 +16,7 @@ go build -o ata ./cmd/ata
 # 2. usar
 ./ata tudo        # grava -> [f] finaliza -> transcreve -> gera docs/outputs/ata_*.md
                   # durante a gravação: [p] pausa  [c] continua  [f] finaliza  [x] descarta
-
+./ata importar reuniao.m4a   # já gravou no iPhone? converte -> transcreve -> gera a ata
 ```
 
 ## Documentação

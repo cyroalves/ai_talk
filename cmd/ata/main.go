@@ -13,6 +13,7 @@ import (
 
 	"ai_talk/internal/capture"
 	"ai_talk/internal/config"
+	"ai_talk/internal/importer"
 	"ai_talk/internal/summarize"
 	"ai_talk/internal/transcribe"
 )
@@ -25,6 +26,8 @@ func main() {
 	switch os.Args[1] {
 	case "tudo":
 		cmdTudo(os.Args[2:])
+	case "importar":
+		cmdImportar(os.Args[2:])
 	case "gravar":
 		cmdGravar(os.Args[2:])
 	case "transcrever":
@@ -86,7 +89,76 @@ func cmdTudo(args []string) {
 		fatal(err)
 	}
 
-	gerarSaidas(txt, sel, *claudeModel, paths)
+	gerarSaidas(txt, sel, *claudeModel, "", paths)
+	if !*keep {
+		os.Remove(wav)
+		os.Remove(txt)
+	}
+}
+
+// cmdImportar é o 'tudo' para uma gravação que já existe (ex.: .m4a do Gravador
+// do iPhone): converte -> transcreve -> gera. O arquivo original não é tocado.
+func cmdImportar(args []string) {
+	fs := flag.NewFlagSet("importar", flag.ExitOnError)
+	out := fs.String("o", "", "arquivo .md de saída (só com um tipo; padrão: docs/outputs/<tipo>_<data>.md)")
+	dataFlag := fs.String("data", "", "data da reunião, DD/MM/AAAA (padrão: a dos metadados do áudio)")
+	promptPath := fs.String("prompt", "", "arquivo de prompt (ignora o --modo)")
+	modoFlag := fs.String("modo", "", "tipos de saída, separados por vírgula: ata,spec,requisitos (num terminal, pergunta se omitido)")
+	backendFlag := fs.String("backend", "", "backend da geração: claude | ollama (num terminal, pergunta se omitido)")
+	claudeModel := fs.String("claude-modelo", config.Model(), "modelo do Claude (padrão: o do Claude Code)")
+	keep := fs.Bool("manter-audio", false, "manter o WAV convertido e o TXT (em tmp/)")
+	fs.Parse(args)
+	if fs.NArg() < 1 {
+		fatal(fmt.Errorf("uso: ata importar <audio>"))
+	}
+	audio := fs.Arg(0)
+	if fs.NArg() > 1 {
+		fs.Parse(fs.Args()[1:]) // aceita flags depois do arquivo (ver cmdResumir)
+	}
+	if _, err := os.Stat(audio); err != nil {
+		fatal(err) // antes dos menus
+	}
+
+	data := *dataFlag
+	if data != "" {
+		if _, err := time.Parse("02/01/2006", data); err != nil {
+			fatal(fmt.Errorf("--data %q inválida (use DD/MM/AAAA)", data))
+		}
+	} else if t, ok := importer.DataGravacao(audio); ok {
+		data = t.Format("02/01/2006")
+		fmt.Fprintf(os.Stderr, "📅 Data da gravação: %s\n", data)
+	} else {
+		fmt.Fprintln(os.Stderr, "⚠️  O áudio não traz a data da gravação: usando a de hoje (corrija com --data DD/MM/AAAA).")
+	}
+
+	em, eb := menusInterativos()
+	sel, err := resolverSelecao(*modoFlag, *promptPath, *backendFlag, config.Backend(), em, eb)
+	if err != nil {
+		fatal(err)
+	}
+	s := stamp()
+	if err := os.MkdirAll(config.TmpDir(), 0o755); err != nil {
+		fatal(err)
+	}
+	wav := filepath.Join(config.TmpDir(), fmt.Sprintf("importado_%s.wav", s))
+	txt := filepath.Join(config.TmpDir(), fmt.Sprintf("transcricao_%s.txt", s))
+	paths, ignoradoO := planejarSaidas(sel.saidas, *out, s, config.OutDir())
+	if ignoradoO {
+		fmt.Fprintf(os.Stderr, "ℹ️  -o ignorado (%d tipos): usando nomes por tipo.\n", len(sel.saidas))
+	}
+
+	fmt.Fprintf(os.Stderr, "🎧 Convertendo %s ...\n", audio)
+	if err := importer.Converter(audio, wav); err != nil {
+		fatal(err)
+	}
+	fmt.Fprintln(os.Stderr, "📝 Transcrevendo...")
+	if err := transcribe.Transcribe(transcribe.Options{
+		WavPath: wav, OutTxt: txt,
+		Model: config.WhisperModel(), Lang: config.Lang(), Binary: config.WhisperBin(),
+	}); err != nil {
+		fatal(err)
+	}
+	gerarSaidas(txt, sel, *claudeModel, data, paths)
 	if !*keep {
 		os.Remove(wav)
 		os.Remove(txt)
@@ -121,11 +193,11 @@ func cmdGravar(args []string) {
 
 func cmdTranscrever(args []string) {
 	fs := flag.NewFlagSet("transcrever", flag.ExitOnError)
-	out := fs.String("o", "", "arquivo .txt de saída (padrão: <wav>.txt)")
+	out := fs.String("o", "", "arquivo .txt de saída (padrão: <audio>.txt)")
 	modelo := fs.String("modelo", config.WhisperModel(), "caminho do modelo Whisper")
 	fs.Parse(args)
 	if fs.NArg() < 1 {
-		fatal(fmt.Errorf("uso: ata transcrever <arquivo.wav>"))
+		fatal(fmt.Errorf("uso: ata transcrever <audio>"))
 	}
 	wav := fs.Arg(0)
 	if fs.NArg() > 1 {
@@ -134,12 +206,26 @@ func cmdTranscrever(args []string) {
 	if *out == "" {
 		*out = strings.TrimSuffix(wav, filepath.Ext(wav)) + ".txt"
 	}
-	fmt.Fprintf(os.Stderr, "📝 Transcrevendo %s ...\n", wav)
+	entrada := wav
+	if !importer.EhWav(wav) {
+		if err := os.MkdirAll(config.TmpDir(), 0o755); err != nil {
+			fatal(err)
+		}
+		wav = filepath.Join(config.TmpDir(), fmt.Sprintf("importado_%s.wav", stamp()))
+		fmt.Fprintf(os.Stderr, "🎧 Convertendo %s ...\n", entrada)
+		if err := importer.Converter(entrada, wav); err != nil {
+			fatal(err)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "📝 Transcrevendo %s ...\n", entrada)
 	if err := transcribe.Transcribe(transcribe.Options{
 		WavPath: wav, OutTxt: *out,
 		Model: *modelo, Lang: config.Lang(), Binary: config.WhisperBin(),
 	}); err != nil {
 		fatal(err)
+	}
+	if wav != entrada {
+		os.Remove(wav) // só o convertido; o original fica
 	}
 	fmt.Fprintf(os.Stderr, "✅ Transcrição: %s\n", *out)
 }
@@ -170,13 +256,14 @@ func cmdResumir(args []string) {
 	if ignoradoO {
 		fmt.Fprintf(os.Stderr, "ℹ️  -o ignorado (%d tipos): usando nomes por tipo.\n", len(sel.saidas))
 	}
-	gerarSaidas(txt, sel, *claudeModel, paths)
+	gerarSaidas(txt, sel, *claudeModel, "", paths)
 }
 
 // gerarSaidas lê a transcrição uma vez e gera cada documento selecionado (um
 // por tipo) com o backend escolhido, escrevendo em paths[i]. paths tem o mesmo
-// tamanho de sel.saidas (garantido por planejarSaidas).
-func gerarSaidas(txtPath string, sel selecao, claudeModel string, paths []string) {
+// tamanho de sel.saidas (garantido por planejarSaidas). data é a da reunião
+// (DD/MM/AAAA); vazia = hoje.
+func gerarSaidas(txtPath string, sel selecao, claudeModel, data string, paths []string) {
 	b, err := os.ReadFile(txtPath)
 	if err != nil {
 		fatal(err)
@@ -192,7 +279,7 @@ func gerarSaidas(txtPath string, sel selecao, claudeModel string, paths []string
 		}
 		fmt.Fprintf(os.Stderr, "🤖 Gerando %s com o %s...\n", s.rotulo, backendMsg)
 		doc, err := summarize.Summarize(summarize.Options{
-			Transcript: string(b), Prompt: prompt,
+			Transcript: string(b), Prompt: prompt, Date: data,
 			Backend:   sel.backend,
 			ClaudeBin: config.ClaudeBin(), Model: claudeModel,
 			OllamaURL: config.OllamaURL(), OllamaModel: config.OllamaModel(),
@@ -223,8 +310,9 @@ func usage() {
 
 Uso:
   ata tudo                        grava -> transcreve -> gera ata
+  ata importar <audio>            áudio pronto (ex.: .m4a do iPhone) -> transcreve -> gera ata
   ata gravar [flags]              só grava o áudio (sistema + microfone)
-  ata transcrever <arquivo.wav>   só transcreve um WAV existente
+  ata transcrever <audio>         só transcreve um áudio existente (wav, m4a, mp3...)
   ata resumir <transcricao.txt>   só gera a ata a partir de um texto
 
 Durante a gravação (num terminal):
@@ -236,16 +324,17 @@ Flags de 'tudo' e 'gravar':
   --sem-mic             não captura o microfone
   --sem-sistema         não captura o áudio do sistema
 
-Flags de 'tudo', 'resumir':
+Flags de 'tudo', 'importar', 'resumir':
   --modo <tipos>        um ou mais, separados por vírgula: ata,spec,requisitos
                         (gera um arquivo por tipo; num terminal, pergunta se omitido)
   --backend <nome>      geração: claude | ollama
                         (num terminal, um menu pergunta se omitido)
   --prompt <path>       arquivo de prompt específico (ignora o --modo)
   --claude-modelo <id>  modelo do Claude (padrão: o configurado no Claude Code)
-  --manter-audio        (só 'tudo') mantém o WAV e o TXT intermediários
+  --manter-audio        (só 'tudo' e 'importar') mantém o WAV e o TXT intermediários
+  --data <DD/MM/AAAA>   (só 'importar') data da reunião (padrão: metadados do áudio)
 
-Num terminal, 'tudo' e 'resumir' mostram um menu para escolher os tipos de saída
+Num terminal, 'tudo', 'importar' e 'resumir' mostram um menu para escolher os tipos de saída
 (pode marcar vários) e o backend. Passar --modo/--backend (ou --prompt) pula a
 pergunta correspondente; fora de um terminal (pipe/CI) não há menu — use as flags.
 Com vários tipos, cada saída vira docs/outputs/<tipo>_<data>.md e o -o é ignorado.
